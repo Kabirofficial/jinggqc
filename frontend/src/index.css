@@ -1,0 +1,41 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html,
+  body {
+    background-color: #050505;
+    color: #ffffff;
+    min-height: 100vh;
+  }
+
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: #262626 #050505;
+  }
+}
+
+.card {
+  @apply rounded-xl border border-line bg-surface p-4 md:p-5;
+}
+
+.btn {
+  @apply inline-flex items-center justify-center gap-1.5 rounded-lg border border-line bg-obsidian px-3 py-2 text-sm font-semibold text-white transition hover:border-neutral-500 disabled:cursor-not-allowed disabled:opacity-40;
+}
+
+.btn-accent {
+  @apply inline-flex items-center justify-center gap-1.5 rounded-lg border border-limepulse bg-limepulse px-3.5 py-2 text-sm font-bold text-obsidian transition hover:brightness-95 disabled:cursor-not-allowed disabled:opacity-40;
+}
+
+.btn-outline-accent {
+  @apply inline-flex items-center justify-center gap-1.5 rounded-lg border border-limepulse/70 bg-transparent px-3 py-2 text-sm font-semibold text-limepulse transition hover:bg-limepulse/10 disabled:cursor-not-allowed disabled:opacity-40;
+}
+
+.btn-danger {
+  @apply inline-flex items-center justify-center gap-1.5 rounded-lg border border-red-500/70 bg-red-500/10 px-3 py-2 text-sm font-semibold text-red-300 transition hover:bg-red-500/20 disabled:cursor-not-allowed disabled:opacity-40;
+}
+
+.input-dark {
+  @apply rounded-lg border border-line bg-obsidian px-3 py-2 text-sm text-white outline-none transition focus:border-limepulse;
+}
