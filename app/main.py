@@ -1,6 +1,8 @@
 import base64
 import csv
 import io
+import json
+from pathlib import Path
 import cv2
 import numpy as np
 from fastapi import FastAPI, File, HTTPException, UploadFile
@@ -17,13 +19,36 @@ from app.db import (
     mark_false_alarm,
 )
 
+THRESHOLDS_PATH = Path("artifacts/thresholds.json")
+DEFAULT_THRESHOLDS = {
+    "tile": 0.2407,
+    "metal_nut": 0.2722,
+    "carpet": 0.1906,
+}
+
+
+def load_category_thresholds() -> dict[str, float]:
+    thresholds = dict(DEFAULT_THRESHOLDS)
+    if THRESHOLDS_PATH.exists():
+        try:
+            raw = json.loads(THRESHOLDS_PATH.read_text(encoding="utf-8"))
+            if isinstance(raw, dict):
+                for key, val in raw.items():
+                    if isinstance(val, (int, float)):
+                        thresholds[str(key)] = float(val)
+        except (OSError, json.JSONDecodeError):
+            pass
+    return thresholds
+
+
 app = FastAPI(title="JinggQC Edge API", version="2.0")
 app.mount("/static", StaticFiles(directory="app/static"), name="static")
 
 init_db()
+startup_thresholds = load_category_thresholds()
 inspector = JinggQCInspector(
     onnx_path="artifacts/student_mbv3_tile_static_int8.onnx",
-    threshold=0.2260,
+    threshold=startup_thresholds.get("tile", DEFAULT_THRESHOLDS["tile"]),
 )
 
 
@@ -47,9 +72,11 @@ def select_model(category: str):
         info = inspector.load_model(category)
     except ValueError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
+    thresholds = load_category_thresholds()
+    inspector.threshold = float(thresholds.get(category, info["threshold"]))
     return {
         "active_category": info["category"],
-        "active_threshold": info["threshold"],
+        "active_threshold": round(inspector.threshold, 4),
         "categories": inspector.list_models(),
     }
 

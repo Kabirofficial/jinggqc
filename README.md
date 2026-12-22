@@ -4,36 +4,31 @@ Few-shot visual defect inspection for edge deployment. Training, evaluation, dis
 
 ## What's New in v2.0
 
-- **Multi-Category Model Switcher:** Automatically discovers `artifacts/student_mbv3_*_static_int8.onnx` models and hot-swaps the active ONNX Runtime session and threshold without restarting the server.
-- **Live Camera Inspection:** Browser webcam capture (`Start Camera` / `Capture & Inspect` / `Stop`) via `getUserMedia` alongside file upload.
-- **Shift Analytics & CSV Export:** Live top stats bar (Total, Pass, Fail, Defect %, False Alarms) backed by SQLite, plus one-click CSV download (`jinggqc_inspections.csv`).
-- **Auto-Threshold Recalibration:** Adjusts the active category's threshold from logged false alarms (`max(current, max_fa * 1.02)`, or `max(current, mean + 3 * std)` with ≥ 5 samples).
-- **Glare / Overexposure Warning (from v1.1):** Flags frames with `overexposed_pct >= 2.0%` (`gray >= 250`) directly in the API response and UI.
-- **Full EN / GU / HI Localization:** English, Gujarati (`ગુજરાતી`), and Hindi (`हिन्दी`) support across all v2.0 controls, analytics, and warnings.
+- **Multi-Category ONNX Hot-Swapping:** Discovers `artifacts/student_mbv3_*_static_int8.onnx` models (`tile`, `metal_nut`, `carpet`) and hot-swaps the active ONNX Runtime session and calibrated threshold from `artifacts/thresholds.json` via `GET /models` and `POST /models/select`.
+- **Shift Analytics & CSV Export:** Live top stats bar (Total, Pass, Fail, Defect %, False Alarms) powered by `GET /stats`, plus one-click CSV download (`GET /export` → `jinggqc_inspections.csv`).
+- **Live Webcam Capture:** Browser camera inspection (`Start Camera` / `Capture & Inspect` / `Stop`) via `getUserMedia` alongside file upload.
+- **Glare / Overexposure Warning:** Flags frames with `overexposed_pct >= 2.0` (`gray >= 250`) directly in the API response and operator UI.
+- **Auto-Threshold Recalibration:** `POST /recalibrate` adjusts the active category's threshold from logged false alarms (`max(current, max_fa * 1.02)` for 1–4 samples, or `max(current, mean + 3 * std)` for ≥ 5 samples).
+- **EN / GU / HI Localization:** Minimalist `#050505` / `#CEFB05` / `#FFFFFF` operator UI translated across English, Gujarati (`ગુજરાતી`), and Hindi (`हिन्दी`).
 
-## Verified Results — MVTec AD (`tile`, v1.0)
+## Verified v2.0 3-Category Benchmark (`k=50`, `top_2pct_mean`)
 
-| Model | Size | AUROC | FAR @ 95% | Latency | Threshold |
-| --- | --- | --- | --- | --- | --- |
-| Teacher (`WRN-50`, `k=50` bank) | 22.97 MB bank | 100.00% | 0.00% | 83.1 ms/img (full 10% bank) | 14.721 |
-| Student PyTorch (`MobileNetV3-Small` + asymmetric 1x1 projection head) | 2.36 MB | 99.53% (`top_2pct_mean`) | 0.00% | 41.2 ms/img | — |
-| Student FP32 ONNX | ~2.36 MB | 99.53% | 0.00% | 4.37 ms p50 / 6.17 ms p95 | 0.2169 |
-| Student Static INT8 ONNX (QDQ) | 0.75 MB | 99.42% | 0.00% | 4.25 ms p50 / 5.81 ms p95 | 0.2260 |
+| Category | Use Case | FP32 AUROC | INT8 AUROC | FAR @ 95% | INT8 Size | Threshold |
+| --- | --- | --- | --- | --- | --- | --- |
+| `tile` | Morbi ceramics | 99.31% | 99.71% | 0.00% | 0.75 MB | 0.2407 |
+| `metal_nut` | Rajkot engineering | 98.09% | 97.95% | 9.09% | 0.75 MB | 0.2722 |
+| `carpet` | Surat textiles | 98.92% | 98.72% | 3.57% | 0.75 MB | 0.1906 |
+| **Mean / Total** | — | **98.77%** | **98.79%** | **4.22%** | **2.25 MB** | — |
 
-**Few-shot teacher curve (3 seeds each, all 0.00% FAR @ 95%):**
-- `k=10`: 99.93% ± 0.13%
-- `k=25`: 99.99% ± 0.02%
-- `k=50`: 100.00%
-- `k=100`: 100.00%
+## Locked Runtime Configuration
 
-## Locked `tile` Runtime Configuration
-
-- **Model artifact:** `artifacts/student_mbv3_tile_static_int8.onnx` (0.75 MB, QDQ INT8)
 - **Scoring rule:** `top_2pct_mean` (`top_k=1000` pixels at 224×224)
-- **Default threshold:** `0.2260`
+- **Thresholds config:** `artifacts/thresholds.json` with calibrated fallbacks:
+  - `tile`: `0.2407`
+  - `metal_nut`: `0.2722`
+  - `carpet`: `0.1906`
 - **Glare warning:** `overexposed_pct >= 2.0` (`gray >= 250`)
 - **Database:** SQLite (`artifacts/inspections.db`, auto-migrates `category` column safely)
-- **Operator UI:** Minimalist high-contrast theme (`#050505` / `#CEFB05` / `#FFFFFF`) with English (`en`), Gujarati (`gu`), and Hindi (`hi`) switching
 
 ## Repository Structure
 
@@ -44,7 +39,7 @@ jingg-qc/
 │   ├── infer_edge.py         # Multi-model ONNX Runtime + WRN-50 feature inspection pipeline
 │   ├── main.py               # FastAPI v2.0 runtime server
 │   └── static/
-│       └── index.html        # EN / GU / HI operator web UI (live camera, stats, model switcher)
+│       └── index.html        # EN / GU / HI operator web UI (live cam, stats, model switcher)
 ├── notebooks/
 │   ├── 01_data_and_lighting_check.ipynb
 │   ├── 02_teacher_baseline.ipynb
@@ -52,7 +47,7 @@ jingg-qc/
 │   ├── 04_student_distillation.ipynb
 │   ├── 05_edge_export_and_quant.ipynb
 │   └── 06_benchmark_and_report.ipynb
-├── artifacts/                # Ignored in Git (models, metrics, inspections.db)
+├── artifacts/                # Ignored in Git (models, thresholds.json, metrics, inspections.db)
 ├── configs/
 ├── data/                     # Ignored in Git (MVTec AD dataset)
 ├── .gitignore
@@ -68,9 +63,10 @@ jingg-qc/
    pip install -r requirements.txt
    ```
 
-2. Ensure the dataset and exported artifact exist locally:
+2. Ensure the dataset and exported artifacts exist locally:
    - Dataset under `data/mvtec_ad/`
-   - Quantized student model(s) matching `artifacts/student_mbv3_*_static_int8.onnx` (default: `artifacts/student_mbv3_tile_static_int8.onnx`, produced by `notebooks/05_edge_export_and_quant.ipynb`)
+   - Static INT8 ONNX models under `artifacts/` (`student_mbv3_tile_static_int8.onnx`, `student_mbv3_metal_nut_static_int8.onnx`, `student_mbv3_carpet_static_int8.onnx`)
+   - Calibrated thresholds at `artifacts/thresholds.json`
 
 3. Start the inspection server:
 
@@ -84,10 +80,10 @@ jingg-qc/
 
 - `GET /` — Serves the EN / GU / HI operator UI (`app/static/index.html`)
 - `GET /models` — Lists discovered `student_mbv3_*_static_int8.onnx` categories plus active category and threshold
-- `POST /models/select?category=<name>` — Hot-swaps the active ONNX Runtime session and category threshold
+- `POST /models/select?category=<name>` — Hot-swaps the active ONNX Runtime session and calibrated threshold from `artifacts/thresholds.json`
 - `POST /inspect` — Accepts an uploaded image (`file`), runs inference + glare check, logs to SQLite with `category`, and returns `{id, category, verdict, score, threshold, overexposed_pct, lighting_warning, heatmap_b64}`
 - `POST /feedback/{log_id}` — Marks an inspection log entry as a false alarm
 - `POST /calibrate?new_threshold=<float>` — Manually sets the active runtime threshold
-- `POST /recalibrate` — Auto-recalibrates the active category threshold from logged false alarms (`max_fa_score * 1.02`, or `mean + 3 * std` when ≥ 5 samples exist)
+- `POST /recalibrate` — Auto-recalibrates the active category threshold from logged false alarms (`max(current, max_fa * 1.02)`, or `max(current, mean + 3 * std)` when ≥ 5 samples exist)
 - `GET /stats` (optional `?category=<name>`) — Returns `{total, pass_count, fail_count, defect_rate_pct, false_alarm_count, active_category, active_threshold}`
 - `GET /export` — Streams inspection logs as a downloadable CSV (`jinggqc_inspections.csv`)

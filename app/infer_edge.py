@@ -1,3 +1,4 @@
+import json
 import re
 import threading
 from pathlib import Path
@@ -10,10 +11,27 @@ from torchvision import models, transforms
 import onnxruntime as ort
 
 MODEL_PATTERN = re.compile(r"^student_mbv3_(.+)_static_int8\.onnx$")
-DEFAULT_THRESHOLD = 0.2260
+DEFAULT_THRESHOLD = 0.2407
 CATEGORY_THRESHOLDS: dict[str, float] = {
-    "tile": 0.2260,
+    "tile": 0.2407,
+    "metal_nut": 0.2722,
+    "carpet": 0.1906,
 }
+
+
+def load_thresholds(artifacts_dir: str | Path = "artifacts") -> dict[str, float]:
+    thresholds = dict(CATEGORY_THRESHOLDS)
+    thr_path = Path(artifacts_dir) / "thresholds.json"
+    if thr_path.exists():
+        try:
+            raw = json.loads(thr_path.read_text(encoding="utf-8"))
+            if isinstance(raw, dict):
+                for key, val in raw.items():
+                    if isinstance(val, (int, float)):
+                        thresholds[str(key)] = float(val)
+        except (OSError, json.JSONDecodeError):
+            pass
+    return thresholds
 
 
 def discover_models(artifacts_dir: str | Path = "artifacts") -> dict[str, Path]:
@@ -106,7 +124,8 @@ class JinggQCInspector:
 
         new_path = self.models[category]
         new_sess = ort.InferenceSession(str(new_path), providers=["CPUExecutionProvider"])
-        new_threshold = float(CATEGORY_THRESHOLDS.get(category, DEFAULT_THRESHOLD))
+        thresholds = load_thresholds(self.artifacts_dir)
+        new_threshold = float(thresholds.get(category, DEFAULT_THRESHOLD))
 
         with self._lock:
             self.category = category
