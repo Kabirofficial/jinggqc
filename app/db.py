@@ -22,7 +22,8 @@ def init_db():
                     score REAL,
                     threshold REAL,
                     false_alarm INTEGER DEFAULT 0,
-                    category TEXT DEFAULT 'tile'
+                    category TEXT DEFAULT 'tile',
+                    lighting_warning INTEGER DEFAULT 0
                 )
             """)
             cols = {
@@ -36,24 +37,39 @@ def init_db():
                 conn.execute(
                     "UPDATE logs SET category = 'tile' WHERE category IS NULL"
                 )
+            if "lighting_warning" not in cols:
+                conn.execute(
+                    "ALTER TABLE logs ADD COLUMN lighting_warning INTEGER DEFAULT 0"
+                )
+                conn.execute(
+                    "UPDATE logs SET lighting_warning = 0 WHERE lighting_warning IS NULL"
+                )
     finally:
         conn.close()
 
 
 def log_inspection(
-    verdict: str, score: float, threshold: float, category: str = "tile"
+    verdict: str,
+    score: float,
+    threshold: float,
+    category: str = "tile",
+    lighting_warning: bool = False,
 ) -> int:
     conn = _connect()
     try:
         with conn:
             cur = conn.execute(
-                "INSERT INTO logs (ts, verdict, score, threshold, category) VALUES (?, ?, ?, ?, ?)",
+                """
+                INSERT INTO logs (ts, verdict, score, threshold, category, lighting_warning)
+                VALUES (?, ?, ?, ?, ?, ?)
+                """,
                 (
                     datetime.now().isoformat(timespec="seconds"),
                     verdict,
                     score,
                     threshold,
                     category,
+                    int(bool(lighting_warning)),
                 ),
             )
             return cur.lastrowid
@@ -130,11 +146,57 @@ def get_false_alarm_scores(category: str | None = None) -> list[float]:
         conn.close()
 
 
+def get_recent_logs(limit: int = 20, category: str | None = None) -> list[dict]:
+    safe_limit = max(1, min(int(limit), 500))
+    conn = _connect()
+    try:
+        if category:
+            rows = conn.execute(
+                """
+                SELECT id, ts, category, verdict, score, threshold, false_alarm, lighting_warning
+                FROM logs
+                WHERE category = ?
+                ORDER BY id DESC
+                LIMIT ?
+                """,
+                (category, safe_limit),
+            ).fetchall()
+        else:
+            rows = conn.execute(
+                """
+                SELECT id, ts, category, verdict, score, threshold, false_alarm, lighting_warning
+                FROM logs
+                ORDER BY id DESC
+                LIMIT ?
+                """,
+                (safe_limit,),
+            ).fetchall()
+        return [
+            {
+                "id": int(r[0]),
+                "ts": r[1],
+                "category": r[2],
+                "verdict": r[3],
+                "score": r[4],
+                "threshold": r[5],
+                "false_alarm": bool(r[6]),
+                "lighting_warning": bool(r[7]),
+            }
+            for r in rows
+        ]
+    finally:
+        conn.close()
+
+
 def get_all_logs() -> list[tuple]:
     conn = _connect()
     try:
         return conn.execute(
-            "SELECT id, ts, category, verdict, score, threshold, false_alarm FROM logs ORDER BY id ASC"
+            """
+            SELECT id, ts, category, verdict, score, threshold, false_alarm, lighting_warning
+            FROM logs
+            ORDER BY id ASC
+            """
         ).fetchall()
     finally:
         conn.close()

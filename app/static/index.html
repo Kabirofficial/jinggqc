@@ -111,6 +111,13 @@
       font-size: 1.1rem;
       margin-bottom: 12px;
     }
+    .badge-sm {
+      display: inline-block;
+      padding: 2px 10px;
+      border-radius: 999px;
+      font-weight: 700;
+      font-size: 0.75rem;
+    }
     .pass { background: var(--accent); color: #050505; }
     .fail { background: var(--fail); color: #FFFFFF; }
     img, video {
@@ -124,6 +131,39 @@
     }
     .row { display: flex; gap: 8px; align-items: center; margin-top: 12px; flex-wrap: wrap; }
     .meta { color: var(--muted); font-size: 0.9rem; margin-top: 6px; }
+    .hint { color: var(--muted); font-size: 0.78rem; margin-top: 6px; }
+
+    .history-card {
+      margin-top: 18px;
+    }
+    .history-wrap {
+      overflow-x: auto;
+      margin-top: 10px;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.88rem;
+    }
+    th, td {
+      text-align: left;
+      padding: 8px 10px;
+      border-bottom: 1px solid var(--border);
+      white-space: nowrap;
+    }
+    th {
+      color: var(--muted);
+      font-size: 0.76rem;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+    }
+    .glare-icon { color: var(--warn); font-weight: 700; }
+    .fa-tag {
+      color: #FCA5A5;
+      font-size: 0.72rem;
+      margin-left: 6px;
+      font-weight: 600;
+    }
   </style>
 </head>
 <body>
@@ -180,7 +220,15 @@
           <button id="btn-cam-start" onclick="startCamera()">Start Camera</button>
           <button class="btn-primary" id="btn-cam-capture" onclick="captureAndInspect()" disabled>Capture &amp; Inspect</button>
           <button class="btn-warn" id="btn-cam-stop" onclick="stopCamera()" disabled>Stop</button>
+          <label for="autoInspect" class="control-label" id="lbl-auto">Auto:</label>
+          <select id="autoInspect" onchange="updateAutoInspect()">
+            <option value="0" id="opt-auto-off">Off</option>
+            <option value="1000">1s</option>
+            <option value="2000">2s</option>
+            <option value="5000">5s</option>
+          </select>
         </div>
+        <p id="lbl-space-hint" class="hint">Tip: Press Spacebar to capture when camera is active.</p>
         <video id="cameraVideo" autoplay playsinline muted style="display:none;"></video>
         <canvas id="captureCanvas" style="display:none;"></canvas>
       </div>
@@ -210,6 +258,26 @@
     </div>
   </div>
 
+  <section class="card history-card" aria-label="Recent Inspections">
+    <h4 id="lbl-history">Recent Inspections (Latest 20)</h4>
+    <div class="history-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th id="th-time">Time</th>
+            <th id="th-cat">Category</th>
+            <th id="th-verdict">Verdict</th>
+            <th id="th-score">Score</th>
+            <th id="th-glare">Glare</th>
+          </tr>
+        </thead>
+        <tbody id="historyBody">
+          <tr><td colspan="5" class="meta" id="historyEmpty">No inspections yet</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
   <script>
     const i18n = {
       en: {
@@ -218,13 +286,18 @@
         csv: "Download CSV",
         upload: "Inspect Part", inspect: "Inspect",
         camera: "Live Camera", camStart: "Start Camera", camCapture: "Capture & Inspect", camStop: "Stop",
+        autoLabel: "Auto:", autoOff: "Off",
+        spaceHint: "Tip: Press Spacebar to capture when camera is active.",
         camErr: "Camera unavailable or permission denied",
         thr: "Threshold:", update: "Update", recal: "Auto-Calibrate",
         fa: "Mark False Alarm", pass: "PASS", fail: "FAIL",
         score: "Anomaly Score", logged: "False alarm logged", updated: "Threshold updated",
         recalOk: "Recalibrated", recalNone: "No false alarms logged for this category", samples: "samples",
         modelSwitched: "Model switched",
-        glare: "Warning: High glare / overexposure detected"
+        glare: "Warning: High glare / overexposure detected",
+        history: "Recent Inspections (Latest 20)",
+        thTime: "Time", thCat: "Category", thVerdict: "Verdict", thScore: "Score", thGlare: "Glare",
+        emptyHistory: "No inspections yet", faShort: "FA"
       },
       gu: {
         model: "મોડલ:",
@@ -232,13 +305,18 @@
         csv: "CSV ડાઉનલોડ",
         upload: "ભાગ તપાસો", inspect: "તપાસો",
         camera: "લાઈવ કેમેરા", camStart: "કેમેરા ચાલુ કરો", camCapture: "કેપ્ચર અને તપાસો", camStop: "બંધ કરો",
+        autoLabel: "ઓટો:", autoOff: "બંધ",
+        spaceHint: "ટિપ: કેમેરા ચાલુ હોય ત્યારે Spacebar દબાવીને કેપ્ચર કરો.",
         camErr: "કેમેરા ઉપલબ્ધ નથી અથવા પરવાનગી નથી",
         thr: "મર્યાદા:", update: "બદલો", recal: "ઓટો-કેલિબ્રેટ",
         fa: "ખોટું એલાર્મ નોંધો", pass: "પાસ", fail: "ફેલ",
         score: "ખામી સ્કોર", logged: "ખોટું એલાર્મ નોંધાયું", updated: "મર્યાદા અપડેટ થઈ",
         recalOk: "ઓટો-કેલિબ્રેટ થયું", recalNone: "આ કેટેગરી માટે કોઈ ખોટું એલાર્મ નથી", samples: "નમૂના",
         modelSwitched: "મોડલ બદલાયું",
-        glare: "ચેતવણી: વધુ પ્રકાશ / ગ્લેર જોવા મળ્યો"
+        glare: "ચેતવણી: વધુ પ્રકાશ / ગ્લેર જોવા મળ્યો",
+        history: "તાજેતરની તપાસ (છેલ્લા 20)",
+        thTime: "સમય", thCat: "કેટેગરી", thVerdict: "પરિણામ", thScore: "સ્કોર", thGlare: "ગ્લેર",
+        emptyHistory: "હજી સુધી કોઈ તપાસ નથી", faShort: "FA"
       },
       hi: {
         model: "मॉडल:",
@@ -246,20 +324,28 @@
         csv: "CSV डाउनलोड",
         upload: "पार्ट जांचें", inspect: "जांचें",
         camera: "लाइव कैमरा", camStart: "कैमरा शुरू करें", camCapture: "कैप्चर और जांचें", camStop: "बंद करें",
+        autoLabel: "ऑटो:", autoOff: "बंद",
+        spaceHint: "सुझाव: कैमरा चालू होने पर Spacebar दबाकर कैप्चर करें।",
         camErr: "कैमरा उपलब्ध नहीं है या अनुमति अस्वीकृत है",
         thr: "थ्रेशोल्ड:", update: "अपडेट", recal: "ऑटो-कैलिब्रेट",
         fa: "गलत अलार्म चिह्नित करें", pass: "पास", fail: "फेल",
         score: "एनोमली स्कोर", logged: "गलत अलार्म दर्ज", updated: "थ्रेशोल्ड अपडेट हुआ",
         recalOk: "ऑटो-कैलिब्रेट हुआ", recalNone: "इस श्रेणी के लिए कोई गलत अलार्म दर्ज नहीं है", samples: "नमूने",
         modelSwitched: "मॉडल बदला गया",
-        glare: "चेतावनी: अधिक चमक / ओवरएक्सपोज़र मिला"
+        glare: "चेतावनी: अधिक चमक / ओवरएक्सपोज़र मिला",
+        history: "हाल की जांच (अंतिम 20)",
+        thTime: "समय", thCat: "श्रेणी", thVerdict: "परिणाम", thScore: "स्कोर", thGlare: "चमक",
+        emptyHistory: "अभी तक कोई जांच नहीं", faShort: "FA"
       }
     };
 
     let lastLogId = null;
     let lastResult = null;
+    let lastLogs = [];
     let cameraStream = null;
     let activeCategory = "";
+    let autoTimer = null;
+    let isInspecting = false;
 
     function t(key) {
       return i18n[document.getElementById("lang").value][key];
@@ -279,14 +365,24 @@
       document.getElementById("btn-cam-start").textContent = t("camStart");
       document.getElementById("btn-cam-capture").textContent = t("camCapture");
       document.getElementById("btn-cam-stop").textContent = t("camStop");
+      document.getElementById("lbl-auto").textContent = t("autoLabel");
+      document.getElementById("opt-auto-off").textContent = t("autoOff");
+      document.getElementById("lbl-space-hint").textContent = t("spaceHint");
       document.getElementById("lbl-thr").textContent = t("thr");
       document.getElementById("btn-cal").textContent = t("update");
       document.getElementById("btn-recal").textContent = t("recal");
       document.getElementById("btn-fa").textContent = t("fa");
+      document.getElementById("lbl-history").textContent = t("history");
+      document.getElementById("th-time").textContent = t("thTime");
+      document.getElementById("th-cat").textContent = t("thCat");
+      document.getElementById("th-verdict").textContent = t("thVerdict");
+      document.getElementById("th-score").textContent = t("thScore");
+      document.getElementById("th-glare").textContent = t("thGlare");
 
       if (lastResult) {
         renderResult(lastResult);
       }
+      renderHistory(lastLogs);
     }
 
     function renderResult(data) {
@@ -311,6 +407,64 @@
       img.style.display = "block";
 
       document.getElementById("btn-fa").style.display = data.verdict === "FAIL" ? "inline-block" : "none";
+    }
+
+    function renderHistory(rows) {
+      const body = document.getElementById("historyBody");
+      body.innerHTML = "";
+      if (!rows || rows.length === 0) {
+        const tr = document.createElement("tr");
+        const td = document.createElement("td");
+        td.colSpan = 5;
+        td.className = "meta";
+        td.textContent = t("emptyHistory");
+        tr.appendChild(td);
+        body.appendChild(tr);
+        return;
+      }
+
+      for (const row of rows) {
+        const tr = document.createElement("tr");
+
+        const tdTime = document.createElement("td");
+        tdTime.textContent = row.ts ? row.ts.replace("T", " ") : "";
+        tr.appendChild(tdTime);
+
+        const tdCat = document.createElement("td");
+        tdCat.textContent = row.category || "tile";
+        tr.appendChild(tdCat);
+
+        const tdVerdict = document.createElement("td");
+        const pill = document.createElement("span");
+        pill.className = "badge-sm " + (row.verdict === "PASS" ? "pass" : "fail");
+        pill.textContent = row.verdict === "PASS" ? t("pass") : t("fail");
+        tdVerdict.appendChild(pill);
+        if (row.false_alarm) {
+          const fa = document.createElement("span");
+          fa.className = "fa-tag";
+          fa.textContent = t("faShort");
+          tdVerdict.appendChild(fa);
+        }
+        tr.appendChild(tdVerdict);
+
+        const tdScore = document.createElement("td");
+        tdScore.textContent = Number(row.score).toFixed(4);
+        tr.appendChild(tdScore);
+
+        const tdGlare = document.createElement("td");
+        if (row.lighting_warning) {
+          const icon = document.createElement("span");
+          icon.className = "glare-icon";
+          icon.title = t("glare");
+          icon.textContent = "⚠";
+          tdGlare.appendChild(icon);
+        } else {
+          tdGlare.textContent = "—";
+        }
+        tr.appendChild(tdGlare);
+
+        body.appendChild(tr);
+      }
     }
 
     async function loadModels() {
@@ -339,7 +493,7 @@
       activeCategory = data.active_category;
       document.getElementById("thrInput").value = Number(data.active_threshold).toFixed(4);
       document.getElementById("status").textContent = `${t("modelSwitched")}: ${activeCategory} (${t("thr")} ${data.active_threshold})`;
-      await loadStats();
+      await Promise.all([loadStats(), loadLogs()]);
     }
 
     async function loadStats() {
@@ -354,24 +508,57 @@
       document.getElementById("statFa").textContent = data.false_alarm_count;
     }
 
-    async function submitImageFile(file) {
-      const form = new FormData();
-      form.append("file", file);
-
-      const res = await fetch("/inspect", { method: "POST", body: form });
+    async function loadLogs() {
+      const res = await fetch("/logs?limit=20");
       if (!res.ok) return;
       const data = await res.json();
-      lastLogId = data.id;
-      lastResult = data;
-      renderResult(data);
-      document.getElementById("status").textContent = "";
-      await loadStats();
+      lastLogs = data.logs || [];
+      renderHistory(lastLogs);
+    }
+
+    async function submitImageFile(file) {
+      if (isInspecting) return;
+      isInspecting = true;
+      try {
+        const form = new FormData();
+        form.append("file", file);
+
+        const res = await fetch("/inspect", { method: "POST", body: form });
+        if (!res.ok) return;
+        const data = await res.json();
+        lastLogId = data.id;
+        lastResult = data;
+        renderResult(data);
+        document.getElementById("status").textContent = "";
+        await Promise.all([loadStats(), loadLogs()]);
+      } finally {
+        isInspecting = false;
+      }
     }
 
     async function runInspect() {
       const file = document.getElementById("fileInput").files[0];
       if (!file) return;
       await submitImageFile(file);
+    }
+
+    function clearAutoInspect() {
+      if (autoTimer) {
+        clearInterval(autoTimer);
+        autoTimer = null;
+      }
+    }
+
+    function updateAutoInspect() {
+      clearAutoInspect();
+      const ms = Number(document.getElementById("autoInspect").value || 0);
+      if (ms > 0 && cameraStream) {
+        autoTimer = setInterval(() => {
+          if (cameraStream && !isInspecting) {
+            captureAndInspect();
+          }
+        }, ms);
+      }
     }
 
     async function startCamera() {
@@ -388,12 +575,15 @@
         document.getElementById("btn-cam-capture").disabled = false;
         document.getElementById("btn-cam-stop").disabled = false;
         document.getElementById("status").textContent = "";
+        updateAutoInspect();
       } catch (err) {
         document.getElementById("status").textContent = t("camErr");
       }
     }
 
     function stopCamera() {
+      clearAutoInspect();
+      document.getElementById("autoInspect").value = "0";
       if (cameraStream) {
         cameraStream.getTracks().forEach(track => track.stop());
         cameraStream = null;
@@ -408,7 +598,7 @@
 
     async function captureAndInspect() {
       const video = document.getElementById("cameraVideo");
-      if (!cameraStream || !video.videoWidth) return;
+      if (!cameraStream || !video.videoWidth || isInspecting) return;
       const canvas = document.getElementById("captureCanvas");
       canvas.width = video.videoWidth;
       canvas.height = video.videoHeight;
@@ -423,7 +613,7 @@
       if (!lastLogId) return;
       await fetch(`/feedback/${lastLogId}`, { method: "POST" });
       document.getElementById("status").textContent = t("logged");
-      await loadStats();
+      await Promise.all([loadStats(), loadLogs()]);
     }
 
     async function updateThreshold() {
@@ -446,12 +636,23 @@
       }
     }
 
+    document.addEventListener("keydown", (e) => {
+      if (e.code !== "Space" || e.repeat || !cameraStream) return;
+      const el = document.activeElement;
+      const tag = el ? el.tagName : "";
+      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || tag === "BUTTON" || (el && el.isContentEditable)) {
+        return;
+      }
+      e.preventDefault();
+      captureAndInspect();
+    });
+
     window.addEventListener("beforeunload", stopCamera);
 
     (async function init() {
       applyLang();
       await loadModels();
-      await loadStats();
+      await Promise.all([loadStats(), loadLogs()]);
     })();
   </script>
 </body>

@@ -13,6 +13,7 @@ from app.infer_edge import JinggQCInspector
 from app.db import (
     get_all_logs,
     get_false_alarm_scores,
+    get_recent_logs,
     get_stats,
     init_db,
     log_inspection,
@@ -41,13 +42,14 @@ def load_category_thresholds() -> dict[str, float]:
     return thresholds
 
 
-app = FastAPI(title="JinggQC Edge API", version="2.0")
+app = FastAPI(title="JinggQC Edge API", version="3.0")
 app.mount("/static", StaticFiles(directory="app/static"), name="static")
 
 init_db()
 startup_thresholds = load_category_thresholds()
 inspector = JinggQCInspector(
     onnx_path="artifacts/student_mbv3_tile_static_int8.onnx",
+    teacher_onnx_path="artifacts/teacher_wrn50_fp32.onnx",
     threshold=startup_thresholds.get("tile", DEFAULT_THRESHOLDS["tile"]),
 )
 
@@ -90,7 +92,11 @@ async def inspect(file: UploadFile = File(...)):
 
     res = inspector.inspect(img_bgr)
     log_id = log_inspection(
-        res["verdict"], res["score"], res["threshold"], category=res["category"]
+        res["verdict"],
+        res["score"],
+        res["threshold"],
+        category=res["category"],
+        lighting_warning=res["lighting_warning"],
     )
 
     _, buf = cv2.imencode(".jpg", res["overlay_bgr"])
@@ -159,11 +165,18 @@ def stats(category: str | None = None):
     return data
 
 
+@app.get("/logs")
+def logs(limit: int = 20, category: str | None = None):
+    return {"logs": get_recent_logs(limit=limit, category=category)}
+
+
 @app.get("/export")
 def export_csv():
     buf = io.StringIO()
     writer = csv.writer(buf)
-    writer.writerow(["id", "ts", "category", "verdict", "score", "threshold", "false_alarm"])
+    writer.writerow(
+        ["id", "ts", "category", "verdict", "score", "threshold", "false_alarm", "lighting_warning"]
+    )
     writer.writerows(get_all_logs())
     buf.seek(0)
     return StreamingResponse(

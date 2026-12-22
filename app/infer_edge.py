@@ -4,19 +4,31 @@ import threading
 from pathlib import Path
 import cv2
 import numpy as np
-import torch
-import torch.nn as nn
-import torch.nn.functional as F
-from torchvision import models, transforms
 import onnxruntime as ort
 
 MODEL_PATTERN = re.compile(r"^student_mbv3_(.+)_static_int8\.onnx$")
 DEFAULT_THRESHOLD = 0.2407
+DEFAULT_TEACHER_ONNX = Path("artifacts/teacher_wrn50_fp32.onnx")
 CATEGORY_THRESHOLDS: dict[str, float] = {
     "tile": 0.2407,
     "metal_nut": 0.2722,
     "carpet": 0.1906,
 }
+
+IMAGENET_MEAN = np.array([0.485, 0.456, 0.406], dtype=np.float32)
+IMAGENET_STD = np.array([0.229, 0.224, 0.225], dtype=np.float32)
+
+
+def discover_models(artifacts_dir: str | Path = "artifacts") -> dict[str, Path]:
+    base = Path(artifacts_dir)
+    if not base.exists():
+        return {}
+    found: dict[str, Path] = {}
+    for p in sorted(base.glob("student_mbv3_*_static_int8.onnx")):
+        m = MODEL_PATTERN.match(p.name)
+        if m:
+            found[m.group(1)] = p
+    return found
 
 
 def load_thresholds(artifacts_dir: str | Path = "artifacts") -> dict[str, float]:
@@ -34,42 +46,12 @@ def load_thresholds(artifacts_dir: str | Path = "artifacts") -> dict[str, float]
     return thresholds
 
 
-def discover_models(artifacts_dir: str | Path = "artifacts") -> dict[str, Path]:
-    base = Path(artifacts_dir)
-    if not base.exists():
-        return {}
-    found: dict[str, Path] = {}
-    for p in sorted(base.glob("student_mbv3_*_static_int8.onnx")):
-        m = MODEL_PATTERN.match(p.name)
-        if m:
-            found[m.group(1)] = p
-    return found
-
-
-class TeacherWRN50(nn.Module):
-    def __init__(self):
-        super().__init__()
-        backbone = models.wide_resnet50_2(weights=models.Wide_ResNet50_2_Weights.DEFAULT)
-        self.stem = nn.Sequential(backbone.conv1, backbone.bn1, backbone.relu, backbone.maxpool)
-        self.layer1, self.layer2, self.layer3 = backbone.layer1, backbone.layer2, backbone.layer3
-        self.eval()
-        for p in self.parameters():
-            p.requires_grad = False
-
-    @torch.no_grad()
-    def forward(self, x):
-        h = self.layer1(self.stem(x))
-        f2 = self.layer2(h)
-        f3 = self.layer3(f2)
-        f3_up = F.interpolate(f3, size=f2.shape[-2:], mode="bilinear", align_corners=False)
-        return torch.cat([f2, f3_up], dim=1)
-
-
 class JinggQCInspector:
     def __init__(
         self,
         onnx_path: str | Path | None = None,
-        threshold: float = DEFAULT_THRESHOLD,
+        teacher_onnx_path: str | Path = DEFAULT_TEACHER_ONNX,
+        threshold: float | None = None,
         img_size: int = 224,
         top_k: int = 1000,
         artifacts_dir: str | Path = "artifacts",
@@ -96,18 +78,36 @@ class JinggQCInspector:
         if resolved_path is None:
             raise FileNotFoundError(f"No static INT8 ONNX model found for category '{category}'")
 
+        teacher_path = Path(teacher_onnx_path)
+        if not teacher_path.exists():
+            raise FileNotFoundError(f"Teacher ONNX model not found: '{teacher_path}'")
+
+        thresholds = load_thresholds(self.artifacts_dir)
         self.category = category
         self.onnx_path = resolved_path
-        self.threshold = float(threshold)
+        self.teacher_onnx_path = teacher_path
+        self.threshold = float(
+            thresholds.get(category, DEFAULT_THRESHOLD) if threshold is None else threshold
+        )
 
-        self.teacher = TeacherWRN50()
-        self.sess = ort.InferenceSession(str(self.onnx_path), providers=["CPUExecutionProvider"])
-        self.tfm = transforms.Compose([
-            transforms.ToPILImage(),
-            transforms.Resize((img_size, img_size)),
-            transforms.ToTensor(),
-            transforms.Normalize(mean=[0.485, 0.456, 0.406], std=[0.229, 0.224, 0.225]),
-        ])
+        self.teacher_sess = ort.InferenceSession(
+            str(self.teacher_onnx_path), providers=["CPUExecutionProvider"]
+        )
+        self.teacher_input_name = self.teacher_sess.get_inputs()[0].name
+
+        self.sess = ort.InferenceSession(
+            str(self.onnx_path), providers=["CPUExecutionProvider"]
+        )
+        self.student_input_name = self.sess.get_inputs()[0].name
+
+    def _preprocess(self, img_bgr: np.ndarray) -> np.ndarray:
+        img_rgb = cv2.cvtColor(img_bgr, cv2.COLOR_BGR2RGB)
+        resized = cv2.resize(
+            img_rgb, (self.img_size, self.img_size), interpolation=cv2.INTER_LINEAR
+        )
+        x = resized.astype(np.float32) / 255.0
+        x = (x - IMAGENET_MEAN) / IMAGENET_STD
+        return np.ascontiguousarray(np.transpose(x, (2, 0, 1))[np.newaxis, ...], dtype=np.float32)
 
     def list_models(self) -> list[str]:
         self.models = discover_models(self.artifacts_dir)
@@ -124,6 +124,7 @@ class JinggQCInspector:
 
         new_path = self.models[category]
         new_sess = ort.InferenceSession(str(new_path), providers=["CPUExecutionProvider"])
+        new_input_name = new_sess.get_inputs()[0].name
         thresholds = load_thresholds(self.artifacts_dir)
         new_threshold = float(thresholds.get(category, DEFAULT_THRESHOLD))
 
@@ -131,6 +132,7 @@ class JinggQCInspector:
             self.category = category
             self.onnx_path = new_path
             self.sess = new_sess
+            self.student_input_name = new_input_name
             self.threshold = new_threshold
 
         return {
@@ -139,28 +141,30 @@ class JinggQCInspector:
             "onnx_path": str(self.onnx_path),
         }
 
-    @torch.no_grad()
     def inspect(self, img_bgr: np.ndarray) -> dict:
         with self._lock:
             sess = self.sess
+            student_input_name = self.student_input_name
             threshold = self.threshold
             category = self.category
 
-        img_rgb = cv2.cvtColor(img_bgr, cv2.COLOR_BGR2RGB)
         gray = cv2.cvtColor(img_bgr, cv2.COLOR_BGR2GRAY)
         overexposed_pct = float((gray >= 250).mean() * 100)
         lighting_warning = overexposed_pct >= 2.0
-        x = self.tfm(img_rgb).unsqueeze(0)
 
-        t_feat = self.teacher(x)
-        s_np = sess.run(None, {"input": x.numpy()})[0]
-        s_feat = torch.from_numpy(s_np)
+        x = self._preprocess(img_bgr)
 
-        diff = 1.0 - F.cosine_similarity(s_feat, t_feat, dim=1)
-        amap = F.interpolate(
-            diff.unsqueeze(1), size=(self.img_size, self.img_size),
-            mode="bilinear", align_corners=False
-        ).squeeze().numpy()
+        t_feat = self.teacher_sess.run(None, {self.teacher_input_name: x})[0]
+        s_feat = sess.run(None, {student_input_name: x})[0]
+
+        num = np.sum(s_feat * t_feat, axis=1)
+        den = np.linalg.norm(s_feat, axis=1) * np.linalg.norm(t_feat, axis=1)
+        cos_sim = num / np.maximum(den, 1e-8)
+        diff = (1.0 - cos_sim)[0].astype(np.float32)
+
+        amap = cv2.resize(
+            diff, (self.img_size, self.img_size), interpolation=cv2.INTER_LINEAR
+        )
         amap = cv2.GaussianBlur(amap, (9, 9), 0)
 
         score = float(np.sort(amap.ravel())[-self.top_k:].mean())

@@ -1,13 +1,5 @@
-jupyterlab
-torch
-torchvision
 numpy
-pandas
-opencv-python
-scikit-learn
-matplotlib
-pyyaml
-onnx
+opencv-python-headless
 onnxruntime
 fastapi
 uvicorn
