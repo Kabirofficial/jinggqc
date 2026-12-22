@@ -37,6 +37,8 @@ async def inspect(file: UploadFile = File(...)):
         "verdict": res["verdict"],
         "score": res["score"],
         "threshold": res["threshold"],
+        "overexposed_pct": res["overexposed_pct"],
+        "lighting_warning": res["lighting_warning"],
         "heatmap_b64": heatmap_b64,
     }
 

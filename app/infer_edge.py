@@ -51,6 +51,9 @@ class JinggQCInspector:
     @torch.no_grad()
     def inspect(self, img_bgr: np.ndarray) -> dict:
         img_rgb = cv2.cvtColor(img_bgr, cv2.COLOR_BGR2RGB)
+        gray = cv2.cvtColor(img_bgr, cv2.COLOR_BGR2GRAY)
+        overexposed_pct = float((gray >= 250).mean() * 100)
+        lighting_warning = overexposed_pct >= 2.0
         x = self.tfm(img_rgb).unsqueeze(0)
 
         t_feat = self.teacher(x)
@@ -73,4 +76,11 @@ class JinggQCInspector:
         base = cv2.resize(img_bgr, (self.img_size, self.img_size))
         overlay = cv2.addWeighted(base, 0.55, heat, 0.45, 0)
 
-        return {"verdict": verdict, "score": round(score, 4), "threshold": round(self.threshold, 4), "overlay_bgr": overlay}
+        return {
+            "verdict": verdict,
+            "score": round(score, 4),
+            "threshold": round(self.threshold, 4),
+            "overexposed_pct": round(overexposed_pct, 2),
+            "lighting_warning": lighting_warning,
+            "overlay_bgr": overlay,
+        }

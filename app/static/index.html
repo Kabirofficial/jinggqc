@@ -103,6 +103,7 @@
     <div class="card">
       <div id="resultBadge" class="badge" style="display:none;"></div>
       <div id="metrics" class="meta"></div>
+      <p id="lightingWarn" class="meta" style="color: #FACC15; display: none; font-weight: 600;"></p>
       <img id="heatmapImg" style="display:none;" alt="Anomaly Heatmap" />
       <div class="row">
         <button class="btn-warn" id="btn-fa" style="display:none;" onclick="flagFalseAlarm()">
@@ -117,17 +118,20 @@
       en: {
         upload: "Inspect Part", inspect: "Inspect", thr: "Threshold:",
         update: "Update", fa: "Mark False Alarm", pass: "PASS", fail: "FAIL",
-        score: "Anomaly Score", logged: "False alarm logged", updated: "Threshold updated"
+        score: "Anomaly Score", logged: "False alarm logged", updated: "Threshold updated",
+        glare: "Warning: High glare / overexposure detected"
       },
       gu: {
         upload: "ભાગ તપાસો", inspect: "તપાસો", thr: "મર્યાદા:",
         update: "બદલો", fa: "ખોટું એલાર્મ નોંધો", pass: "પાસ", fail: "ફેલ",
-        score: "ખામી સ્કોર", logged: "ખોટું એલાર્મ નોંધાયું", updated: "મર્યાદા અપડેટ થઈ"
+        score: "ખામી સ્કોર", logged: "ખોટું એલાર્મ નોંધાયું", updated: "મર્યાદા અપડેટ થઈ",
+        glare: "ચેતવણી: વધુ પ્રકાશ / ગ્લેર જોવા મળ્યો"
       },
       hi: {
         upload: "पार्ट जांचें", inspect: "जांचें", thr: "थ्रेशोल्ड:",
         update: "अपडेट", fa: "गलत अलार्म चिह्नित करें", pass: "पास", fail: "फेल",
-        score: "एनोमली स्कोर", logged: "गलत अलार्म दर्ज", updated: "थ्रेशोल्ड अपडेट हुआ"
+        score: "एनोमली स्कोर", logged: "गलत अलार्म दर्ज", updated: "थ्रेशोल्ड अपडेट हुआ",
+        glare: "चेतावनी: अधिक चमक / ओवरएक्सपोज़र मिला"
       }
     };
 
@@ -162,6 +166,14 @@
 
       document.getElementById("metrics").textContent =
         `${t("score")}: ${data.score} | ${t("thr")} ${data.threshold}`;
+
+      const warnEl = document.getElementById("lightingWarn");
+      if (data.lighting_warning) {
+        warnEl.style.display = "block";
+        warnEl.textContent = `${t("glare")} (${data.overexposed_pct}%)`;
+      } else {
+        warnEl.style.display = "none";
+      }
 
       const img = document.getElementById("heatmapImg");
       img.src = "data:image/jpeg;base64," + data.heatmap_b64;
