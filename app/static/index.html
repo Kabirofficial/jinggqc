@@ -13,6 +13,7 @@
       --text: #FFFFFF;
       --muted: #9CA3AF;
       --fail: #EF4444;
+      --warn: #FACC15;
     }
     * { box-sizing: border-box; margin: 0; padding: 0; }
     body {
@@ -20,20 +21,32 @@
       background: var(--bg);
       color: var(--text);
       padding: 24px;
-      max-width: 960px;
+      max-width: 1020px;
       margin: 0 auto;
     }
     header {
       display: flex;
       justify-content: space-between;
       align-items: center;
+      gap: 12px;
+      flex-wrap: wrap;
       border-bottom: 1px solid var(--border);
       padding-bottom: 14px;
-      margin-bottom: 20px;
+      margin-bottom: 18px;
     }
     .brand { font-size: 1.4rem; font-weight: 700; letter-spacing: 0.02em; }
     .brand span { color: var(--accent); }
-    select, input[type="number"], button {
+    .header-controls {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    .control-label {
+      color: var(--muted);
+      font-size: 0.85rem;
+    }
+    select, input[type="number"], button, .btn-link {
       background: var(--surface);
       color: var(--text);
       border: 1px solid var(--border);
@@ -41,16 +54,54 @@
       padding: 8px 12px;
       font-size: 0.9rem;
     }
-    button { cursor: pointer; font-weight: 600; }
+    button, .btn-link {
+      cursor: pointer;
+      font-weight: 600;
+      text-decoration: none;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+    button:disabled { opacity: 0.45; cursor: not-allowed; }
     .btn-primary { background: var(--accent); color: #050505; border-color: var(--accent); }
     .btn-warn { border-color: var(--fail); color: #FCA5A5; }
+    .btn-outline-accent { border-color: var(--accent); color: var(--accent); }
+
+    .stats-bar {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px 16px;
+      margin-bottom: 18px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+      flex-wrap: wrap;
+    }
+    .stats-items {
+      display: flex;
+      gap: 20px;
+      flex-wrap: wrap;
+    }
+    .stat { display: flex; flex-direction: column; gap: 2px; min-width: 68px; }
+    .stat-label { color: var(--muted); font-size: 0.78rem; text-transform: uppercase; letter-spacing: 0.04em; }
+    .stat-val { font-size: 1.15rem; font-weight: 700; }
+    .stat-pass { color: var(--accent); }
+    .stat-fail { color: var(--fail); }
+
     .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
-    @media (max-width: 700px) { .grid { grid-template-columns: 1fr; } }
+    @media (max-width: 760px) { .grid { grid-template-columns: 1fr; } }
     .card {
       background: var(--surface);
       border: 1px solid var(--border);
       border-radius: 10px;
       padding: 16px;
+    }
+    .section-divider {
+      border-top: 1px solid var(--border);
+      margin-top: 18px;
+      padding-top: 14px;
     }
     .badge {
       display: inline-block;
@@ -62,7 +113,7 @@
     }
     .pass { background: var(--accent); color: #050505; }
     .fail { background: var(--fail); color: #FFFFFF; }
-    img {
+    img, video {
       width: 100%;
       max-height: 360px;
       object-fit: contain;
@@ -78,12 +129,42 @@
 <body>
   <header>
     <div class="brand">Jingg<span>QC</span></div>
-    <select id="lang" onchange="applyLang()">
-      <option value="en">English</option>
-      <option value="gu">ગુજરાતી</option>
-      <option value="hi">हिन्दी</option>
-    </select>
+    <div class="header-controls">
+      <label for="modelSelect" class="control-label" id="lbl-model">Model:</label>
+      <select id="modelSelect" onchange="switchModel()"></select>
+      <select id="lang" onchange="applyLang()">
+        <option value="en">English</option>
+        <option value="gu">ગુજરાતી</option>
+        <option value="hi">हिन्दी</option>
+      </select>
+    </div>
   </header>
+
+  <section class="stats-bar" aria-label="Shift Analytics">
+    <div class="stats-items">
+      <div class="stat">
+        <span class="stat-label" id="lbl-stat-total">Total</span>
+        <span class="stat-val" id="statTotal">0</span>
+      </div>
+      <div class="stat">
+        <span class="stat-label" id="lbl-stat-pass">Pass</span>
+        <span class="stat-val stat-pass" id="statPass">0</span>
+      </div>
+      <div class="stat">
+        <span class="stat-label" id="lbl-stat-fail">Fail</span>
+        <span class="stat-val stat-fail" id="statFail">0</span>
+      </div>
+      <div class="stat">
+        <span class="stat-label" id="lbl-stat-defect">Defect %</span>
+        <span class="stat-val" id="statDefect">0.0%</span>
+      </div>
+      <div class="stat">
+        <span class="stat-label" id="lbl-stat-fa">False Alarms</span>
+        <span class="stat-val" id="statFa">0</span>
+      </div>
+    </div>
+    <a class="btn-link btn-outline-accent" id="btn-csv" href="/export" download="jinggqc_inspections.csv">Download CSV</a>
+  </section>
 
   <div class="grid">
     <div class="card">
@@ -92,11 +173,27 @@
         <input type="file" id="fileInput" accept="image/*" />
         <button class="btn-primary" id="btn-inspect" onclick="runInspect()">Inspect</button>
       </div>
-      <div class="row" style="margin-top: 18px;">
-        <span id="lbl-thr" class="meta">Threshold:</span>
-        <input type="number" id="thrInput" step="0.005" value="0.2260" style="width: 100px;" />
-        <button id="btn-cal" onclick="updateThreshold()">Update</button>
+
+      <div class="section-divider">
+        <h4 id="lbl-camera">Live Camera</h4>
+        <div class="row">
+          <button id="btn-cam-start" onclick="startCamera()">Start Camera</button>
+          <button class="btn-primary" id="btn-cam-capture" onclick="captureAndInspect()" disabled>Capture &amp; Inspect</button>
+          <button class="btn-warn" id="btn-cam-stop" onclick="stopCamera()" disabled>Stop</button>
+        </div>
+        <video id="cameraVideo" autoplay playsinline muted style="display:none;"></video>
+        <canvas id="captureCanvas" style="display:none;"></canvas>
       </div>
+
+      <div class="section-divider">
+        <div class="row" style="margin-top: 0;">
+          <span id="lbl-thr" class="meta" style="margin-top: 0;">Threshold:</span>
+          <input type="number" id="thrInput" step="0.005" value="0.2260" style="width: 100px;" />
+          <button id="btn-cal" onclick="updateThreshold()">Update</button>
+          <button class="btn-outline-accent" id="btn-recal" onclick="autoRecalibrate()">Auto-Calibrate</button>
+        </div>
+      </div>
+
       <p id="status" class="meta"></p>
     </div>
 
@@ -116,49 +213,83 @@
   <script>
     const i18n = {
       en: {
-        upload: "Inspect Part", inspect: "Inspect", thr: "Threshold:",
-        update: "Update", fa: "Mark False Alarm", pass: "PASS", fail: "FAIL",
+        model: "Model:",
+        statTotal: "Total", statPass: "Pass", statFail: "Fail", statDefect: "Defect %", statFa: "False Alarms",
+        csv: "Download CSV",
+        upload: "Inspect Part", inspect: "Inspect",
+        camera: "Live Camera", camStart: "Start Camera", camCapture: "Capture & Inspect", camStop: "Stop",
+        camErr: "Camera unavailable or permission denied",
+        thr: "Threshold:", update: "Update", recal: "Auto-Calibrate",
+        fa: "Mark False Alarm", pass: "PASS", fail: "FAIL",
         score: "Anomaly Score", logged: "False alarm logged", updated: "Threshold updated",
+        recalOk: "Recalibrated", recalNone: "No false alarms logged for this category", samples: "samples",
+        modelSwitched: "Model switched",
         glare: "Warning: High glare / overexposure detected"
       },
       gu: {
-        upload: "ભાગ તપાસો", inspect: "તપાસો", thr: "મર્યાદા:",
-        update: "બદલો", fa: "ખોટું એલાર્મ નોંધો", pass: "પાસ", fail: "ફેલ",
+        model: "મોડલ:",
+        statTotal: "કુલ", statPass: "પાસ", statFail: "ફેલ", statDefect: "ખામી %", statFa: "ખોટા એલાર્મ",
+        csv: "CSV ડાઉનલોડ",
+        upload: "ભાગ તપાસો", inspect: "તપાસો",
+        camera: "લાઈવ કેમેરા", camStart: "કેમેરા ચાલુ કરો", camCapture: "કેપ્ચર અને તપાસો", camStop: "બંધ કરો",
+        camErr: "કેમેરા ઉપલબ્ધ નથી અથવા પરવાનગી નથી",
+        thr: "મર્યાદા:", update: "બદલો", recal: "ઓટો-કેલિબ્રેટ",
+        fa: "ખોટું એલાર્મ નોંધો", pass: "પાસ", fail: "ફેલ",
         score: "ખામી સ્કોર", logged: "ખોટું એલાર્મ નોંધાયું", updated: "મર્યાદા અપડેટ થઈ",
+        recalOk: "ઓટો-કેલિબ્રેટ થયું", recalNone: "આ કેટેગરી માટે કોઈ ખોટું એલાર્મ નથી", samples: "નમૂના",
+        modelSwitched: "મોડલ બદલાયું",
         glare: "ચેતવણી: વધુ પ્રકાશ / ગ્લેર જોવા મળ્યો"
       },
       hi: {
-        upload: "पार्ट जांचें", inspect: "जांचें", thr: "थ्रेशोल्ड:",
-        update: "अपडेट", fa: "गलत अलार्म चिह्नित करें", pass: "पास", fail: "फेल",
+        model: "मॉडल:",
+        statTotal: "कुल", statPass: "पास", statFail: "फेल", statDefect: "डिफेक्ट %", statFa: "गलत अलार्म",
+        csv: "CSV डाउनलोड",
+        upload: "पार्ट जांचें", inspect: "जांचें",
+        camera: "लाइव कैमरा", camStart: "कैमरा शुरू करें", camCapture: "कैप्चर और जांचें", camStop: "बंद करें",
+        camErr: "कैमरा उपलब्ध नहीं है या अनुमति अस्वीकृत है",
+        thr: "थ्रेशोल्ड:", update: "अपडेट", recal: "ऑटो-कैलिब्रेट",
+        fa: "गलत अलार्म चिह्नित करें", pass: "पास", fail: "फेल",
         score: "एनोमली स्कोर", logged: "गलत अलार्म दर्ज", updated: "थ्रेशोल्ड अपडेट हुआ",
+        recalOk: "ऑटो-कैलिब्रेट हुआ", recalNone: "इस श्रेणी के लिए कोई गलत अलार्म दर्ज नहीं है", samples: "नमूने",
+        modelSwitched: "मॉडल बदला गया",
         glare: "चेतावनी: अधिक चमक / ओवरएक्सपोज़र मिला"
       }
     };
 
     let lastLogId = null;
+    let lastResult = null;
+    let cameraStream = null;
+    let activeCategory = "";
 
     function t(key) {
       return i18n[document.getElementById("lang").value][key];
     }
 
     function applyLang() {
+      document.getElementById("lbl-model").textContent = t("model");
+      document.getElementById("lbl-stat-total").textContent = t("statTotal");
+      document.getElementById("lbl-stat-pass").textContent = t("statPass");
+      document.getElementById("lbl-stat-fail").textContent = t("statFail");
+      document.getElementById("lbl-stat-defect").textContent = t("statDefect");
+      document.getElementById("lbl-stat-fa").textContent = t("statFa");
+      document.getElementById("btn-csv").textContent = t("csv");
       document.getElementById("lbl-upload").textContent = t("upload");
       document.getElementById("btn-inspect").textContent = t("inspect");
+      document.getElementById("lbl-camera").textContent = t("camera");
+      document.getElementById("btn-cam-start").textContent = t("camStart");
+      document.getElementById("btn-cam-capture").textContent = t("camCapture");
+      document.getElementById("btn-cam-stop").textContent = t("camStop");
       document.getElementById("lbl-thr").textContent = t("thr");
       document.getElementById("btn-cal").textContent = t("update");
+      document.getElementById("btn-recal").textContent = t("recal");
       document.getElementById("btn-fa").textContent = t("fa");
+
+      if (lastResult) {
+        renderResult(lastResult);
+      }
     }
 
-    async function runInspect() {
-      const file = document.getElementById("fileInput").files[0];
-      if (!file) return;
-      const form = new FormData();
-      form.append("file", file);
-
-      const res = await fetch("/inspect", { method: "POST", body: form });
-      const data = await res.json();
-      lastLogId = data.id;
-
+    function renderResult(data) {
       const badge = document.getElementById("resultBadge");
       badge.style.display = "inline-block";
       badge.className = "badge " + (data.verdict === "PASS" ? "pass" : "fail");
@@ -180,21 +311,148 @@
       img.style.display = "block";
 
       document.getElementById("btn-fa").style.display = data.verdict === "FAIL" ? "inline-block" : "none";
+    }
+
+    async function loadModels() {
+      const res = await fetch("/models");
+      if (!res.ok) return;
+      const data = await res.json();
+      activeCategory = data.active_category;
+      const sel = document.getElementById("modelSelect");
+      sel.innerHTML = "";
+      for (const cat of data.categories) {
+        const opt = document.createElement("option");
+        opt.value = cat;
+        opt.textContent = cat;
+        if (cat === data.active_category) opt.selected = true;
+        sel.appendChild(opt);
+      }
+      document.getElementById("thrInput").value = Number(data.active_threshold).toFixed(4);
+    }
+
+    async function switchModel() {
+      const cat = document.getElementById("modelSelect").value;
+      if (!cat) return;
+      const res = await fetch(`/models/select?category=${encodeURIComponent(cat)}`, { method: "POST" });
+      if (!res.ok) return;
+      const data = await res.json();
+      activeCategory = data.active_category;
+      document.getElementById("thrInput").value = Number(data.active_threshold).toFixed(4);
+      document.getElementById("status").textContent = `${t("modelSwitched")}: ${activeCategory} (${t("thr")} ${data.active_threshold})`;
+      await loadStats();
+    }
+
+    async function loadStats() {
+      const qs = activeCategory ? `?category=${encodeURIComponent(activeCategory)}` : "";
+      const res = await fetch(`/stats${qs}`);
+      if (!res.ok) return;
+      const data = await res.json();
+      document.getElementById("statTotal").textContent = data.total;
+      document.getElementById("statPass").textContent = data.pass_count;
+      document.getElementById("statFail").textContent = data.fail_count;
+      document.getElementById("statDefect").textContent = `${data.defect_rate_pct}%`;
+      document.getElementById("statFa").textContent = data.false_alarm_count;
+    }
+
+    async function submitImageFile(file) {
+      const form = new FormData();
+      form.append("file", file);
+
+      const res = await fetch("/inspect", { method: "POST", body: form });
+      if (!res.ok) return;
+      const data = await res.json();
+      lastLogId = data.id;
+      lastResult = data;
+      renderResult(data);
       document.getElementById("status").textContent = "";
+      await loadStats();
+    }
+
+    async function runInspect() {
+      const file = document.getElementById("fileInput").files[0];
+      if (!file) return;
+      await submitImageFile(file);
+    }
+
+    async function startCamera() {
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        document.getElementById("status").textContent = t("camErr");
+        return;
+      }
+      try {
+        cameraStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" } });
+        const video = document.getElementById("cameraVideo");
+        video.srcObject = cameraStream;
+        video.style.display = "block";
+        document.getElementById("btn-cam-start").disabled = true;
+        document.getElementById("btn-cam-capture").disabled = false;
+        document.getElementById("btn-cam-stop").disabled = false;
+        document.getElementById("status").textContent = "";
+      } catch (err) {
+        document.getElementById("status").textContent = t("camErr");
+      }
+    }
+
+    function stopCamera() {
+      if (cameraStream) {
+        cameraStream.getTracks().forEach(track => track.stop());
+        cameraStream = null;
+      }
+      const video = document.getElementById("cameraVideo");
+      video.srcObject = null;
+      video.style.display = "none";
+      document.getElementById("btn-cam-start").disabled = false;
+      document.getElementById("btn-cam-capture").disabled = true;
+      document.getElementById("btn-cam-stop").disabled = true;
+    }
+
+    async function captureAndInspect() {
+      const video = document.getElementById("cameraVideo");
+      if (!cameraStream || !video.videoWidth) return;
+      const canvas = document.getElementById("captureCanvas");
+      canvas.width = video.videoWidth;
+      canvas.height = video.videoHeight;
+      canvas.getContext("2d").drawImage(video, 0, 0, canvas.width, canvas.height);
+
+      const blob = await new Promise(resolve => canvas.toBlob(resolve, "image/jpeg", 0.92));
+      if (!blob) return;
+      await submitImageFile(new File([blob], "camera_capture.jpg", { type: "image/jpeg" }));
     }
 
     async function flagFalseAlarm() {
       if (!lastLogId) return;
       await fetch(`/feedback/${lastLogId}`, { method: "POST" });
       document.getElementById("status").textContent = t("logged");
+      await loadStats();
     }
 
     async function updateThreshold() {
       const val = document.getElementById("thrInput").value;
       const res = await fetch(`/calibrate?new_threshold=${encodeURIComponent(val)}`, { method: "POST" });
       const data = await res.json();
+      document.getElementById("thrInput").value = Number(data.threshold).toFixed(4);
       document.getElementById("status").textContent = `${t("updated")}: ${data.threshold}`;
     }
+
+    async function autoRecalibrate() {
+      const res = await fetch("/recalibrate", { method: "POST" });
+      const data = await res.json();
+      document.getElementById("thrInput").value = Number(data.threshold).toFixed(4);
+      if (data.updated) {
+        document.getElementById("status").textContent =
+          `${t("recalOk")}: ${data.threshold} (${data.samples_used} ${t("samples")})`;
+      } else {
+        document.getElementById("status").textContent = t("recalNone");
+      }
+    }
+
+    window.addEventListener("beforeunload", stopCamera);
+
+    (async function init() {
+      applyLang();
+      await loadModels();
+      await loadStats();
+    })();
   </script>
 </body>
 </html>
