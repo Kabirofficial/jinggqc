@@ -1,0 +1,14 @@
+jupyterlab
+torch
+torchvision
+numpy
+pandas
+opencv-python
+scikit-learn
+matplotlib
+pyyaml
+onnx
+onnxruntime
+fastapi
+uvicorn
+python-multipart

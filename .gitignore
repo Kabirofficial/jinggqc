@@ -1,0 +1,10 @@
+data/
+artifacts/
+*.db
+.ipynb_checkpoints/
+.jupyter/
+.virtual_documents/
+__pycache__/
+*.pyc
+.venv/
+

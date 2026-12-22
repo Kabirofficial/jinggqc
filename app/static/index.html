@@ -1,0 +1,188 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>JinggQC — Operator Inspection</title>
+  <style>
+    :root {
+      --bg: #050505;
+      --surface: #111111;
+      --border: #262626;
+      --accent: #CEFB05;
+      --text: #FFFFFF;
+      --muted: #9CA3AF;
+      --fail: #EF4444;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: system-ui, -apple-system, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      padding: 24px;
+      max-width: 960px;
+      margin: 0 auto;
+    }
+    header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      border-bottom: 1px solid var(--border);
+      padding-bottom: 14px;
+      margin-bottom: 20px;
+    }
+    .brand { font-size: 1.4rem; font-weight: 700; letter-spacing: 0.02em; }
+    .brand span { color: var(--accent); }
+    select, input[type="number"], button {
+      background: var(--surface);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 8px 12px;
+      font-size: 0.9rem;
+    }
+    button { cursor: pointer; font-weight: 600; }
+    .btn-primary { background: var(--accent); color: #050505; border-color: var(--accent); }
+    .btn-warn { border-color: var(--fail); color: #FCA5A5; }
+    .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+    @media (max-width: 700px) { .grid { grid-template-columns: 1fr; } }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 16px;
+    }
+    .badge {
+      display: inline-block;
+      padding: 8px 18px;
+      border-radius: 999px;
+      font-weight: 800;
+      font-size: 1.1rem;
+      margin-bottom: 12px;
+    }
+    .pass { background: var(--accent); color: #050505; }
+    .fail { background: var(--fail); color: #FFFFFF; }
+    img {
+      width: 100%;
+      max-height: 360px;
+      object-fit: contain;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: #000;
+      margin-top: 10px;
+    }
+    .row { display: flex; gap: 8px; align-items: center; margin-top: 12px; flex-wrap: wrap; }
+    .meta { color: var(--muted); font-size: 0.9rem; margin-top: 6px; }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">Jingg<span>QC</span></div>
+    <select id="lang" onchange="applyLang()">
+      <option value="en">English</option>
+      <option value="gu">ગુજરાતી</option>
+      <option value="hi">हिन्दी</option>
+    </select>
+  </header>
+
+  <div class="grid">
+    <div class="card">
+      <h3 id="lbl-upload">Inspect Part</h3>
+      <div class="row">
+        <input type="file" id="fileInput" accept="image/*" />
+        <button class="btn-primary" id="btn-inspect" onclick="runInspect()">Inspect</button>
+      </div>
+      <div class="row" style="margin-top: 18px;">
+        <span id="lbl-thr" class="meta">Threshold:</span>
+        <input type="number" id="thrInput" step="0.005" value="0.2260" style="width: 100px;" />
+        <button id="btn-cal" onclick="updateThreshold()">Update</button>
+      </div>
+      <p id="status" class="meta"></p>
+    </div>
+
+    <div class="card">
+      <div id="resultBadge" class="badge" style="display:none;"></div>
+      <div id="metrics" class="meta"></div>
+      <img id="heatmapImg" style="display:none;" alt="Anomaly Heatmap" />
+      <div class="row">
+        <button class="btn-warn" id="btn-fa" style="display:none;" onclick="flagFalseAlarm()">
+          Mark False Alarm
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const i18n = {
+      en: {
+        upload: "Inspect Part", inspect: "Inspect", thr: "Threshold:",
+        update: "Update", fa: "Mark False Alarm", pass: "PASS", fail: "FAIL",
+        score: "Anomaly Score", logged: "False alarm logged", updated: "Threshold updated"
+      },
+      gu: {
+        upload: "ભાગ તપાસો", inspect: "તપાસો", thr: "મર્યાદા:",
+        update: "બદલો", fa: "ખોટું એલાર્મ નોંધો", pass: "પાસ", fail: "ફેલ",
+        score: "ખામી સ્કોર", logged: "ખોટું એલાર્મ નોંધાયું", updated: "મર્યાદા અપડેટ થઈ"
+      },
+      hi: {
+        upload: "पार्ट जांचें", inspect: "जांचें", thr: "थ्रेशोल्ड:",
+        update: "अपडेट", fa: "गलत अलार्म चिह्नित करें", pass: "पास", fail: "फेल",
+        score: "एनोमली स्कोर", logged: "गलत अलार्म दर्ज", updated: "थ्रेशोल्ड अपडेट हुआ"
+      }
+    };
+
+    let lastLogId = null;
+
+    function t(key) {
+      return i18n[document.getElementById("lang").value][key];
+    }
+
+    function applyLang() {
+      document.getElementById("lbl-upload").textContent = t("upload");
+      document.getElementById("btn-inspect").textContent = t("inspect");
+      document.getElementById("lbl-thr").textContent = t("thr");
+      document.getElementById("btn-cal").textContent = t("update");
+      document.getElementById("btn-fa").textContent = t("fa");
+    }
+
+    async function runInspect() {
+      const file = document.getElementById("fileInput").files[0];
+      if (!file) return;
+      const form = new FormData();
+      form.append("file", file);
+
+      const res = await fetch("/inspect", { method: "POST", body: form });
+      const data = await res.json();
+      lastLogId = data.id;
+
+      const badge = document.getElementById("resultBadge");
+      badge.style.display = "inline-block";
+      badge.className = "badge " + (data.verdict === "PASS" ? "pass" : "fail");
+      badge.textContent = data.verdict === "PASS" ? t("pass") : t("fail");
+
+      document.getElementById("metrics").textContent =
+        `${t("score")}: ${data.score} | ${t("thr")} ${data.threshold}`;
+
+      const img = document.getElementById("heatmapImg");
+      img.src = "data:image/jpeg;base64," + data.heatmap_b64;
+      img.style.display = "block";
+
+      document.getElementById("btn-fa").style.display = data.verdict === "FAIL" ? "inline-block" : "none";
+      document.getElementById("status").textContent = "";
+    }
+
+    async function flagFalseAlarm() {
+      if (!lastLogId) return;
+      await fetch(`/feedback/${lastLogId}`, { method: "POST" });
+      document.getElementById("status").textContent = t("logged");
+    }
+
+    async function updateThreshold() {
+      const val = document.getElementById("thrInput").value;
+      const res = await fetch(`/calibrate?new_threshold=${encodeURIComponent(val)}`, { method: "POST" });
+      const data = await res.json();
+      document.getElementById("status").textContent = `${t("updated")}: ${data.threshold}`;
+    }
+  </script>
+</body>
+</html>
